@@ -23,7 +23,7 @@ jobs:
       CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -47,7 +47,8 @@ jobs:
           fi
 
       - name: Deploy to Cloudflare Pages
-        if: env.CF_TOKEN != ''
+        # 定时任务在上游无变化时跳过部署；push / 手动触发总是部署
+        if: env.CF_TOKEN != '' && (steps.sync.outputs.changed == 'true' || github.event_name != 'schedule')
         env:
           CLOUDFLARE_API_TOKEN: ${{ env.CF_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ env.CF_ACCOUNT }}
