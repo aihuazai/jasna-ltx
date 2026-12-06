@@ -1,0 +1,58 @@
+name: Sync upstream and deploy
+
+on:
+  schedule:
+    # 每 6 小时自动巡检一次（UTC 时间）
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-deploy
+  cancel-in-progress: true
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pull latest files from upstream
+        id: sync
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/qun950303/jasna-ltx.git 2>/dev/null || true
+          git fetch --depth=1 upstream main
+          # 只覆盖上游存在的文件，本地 .github/ 下的 workflow 不会被删除
+          git checkout upstream/main -- .
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "上游没有新变化"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git commit -m "chore: sync upstream $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push
+          fi
+
+      - name: Deploy to Cloudflare Pages
+        if: env.CF_TOKEN != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ env.CF_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ env.CF_ACCOUNT }}
+        run: |
+          npx --yes wrangler@4 pages deploy . \
+            --project-name jasna-ltx \
+            --branch main \
+            --commit-dirty=true
